@@ -826,16 +826,16 @@ Jenkins is then available on `http://localhost:8080` with the user `admin`.
 The images in `jenkins/` and the configuration in `jenkins/casc.yaml` replace
 the manual preparation below:
 
-| Part            | Reproducible through                                                                                                              |
-| --------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| Jenkins         | Controller from the pinned image `jenkins/jenkins:2.580.2-lts-jdk21`, setup wizard disabled, no executors                         |
-| Build agent     | `docker-agent` from `jenkins/agent.Dockerfile` on the pinned Debian trixie image `jenkins/inbound-agent`, connects over WebSocket |
-| Plugins         | `jenkins/plugins.txt` with pinned versions, `jenkins-plugin-cli` adds their dependencies during the build                         |
-| Node.js         | On the agent, copied from `node:24-trixie-slim` to `/opt/node-24` and registered as the NodeJS installation `node-24`             |
-| Docker          | On the agent, Docker CLI with buildx from `docker:29-cli`, the host daemon through the mounted `/var/run/docker.sock`             |
-| Security        | Local administrator from `JENKINS_ADMIN_ID` and `JENKINS_ADMIN_PASSWORD`, no anonymous access                                     |
-| Credentials     | `github-token` from `GITHUB_USERNAME` and the Compose secret `GITHUB_TOKEN`                                                       |
-| Multibranch job | `poschtiliste` with the GitHub branch source, the default behaviours and a scan every minute                                      |
+| Part            | Reproducible through                                                                                                                                               |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Jenkins         | Controller from the pinned image `jenkins/jenkins:2.580.2-lts-jdk21`, setup wizard disabled, no executors                                                          |
+| Build agent     | `docker-agent` from `jenkins/agent.Dockerfile` on the pinned Debian trixie image `jenkins/inbound-agent`, connects over WebSocket                                  |
+| Plugins         | `jenkins/plugins.txt` with pinned versions, `jenkins-plugin-cli` adds their dependencies during the build                                                          |
+| Node.js         | On the agent, copied from `node:24-trixie-slim` to `/opt/node-24` and registered as the NodeJS installation `node-24`                                              |
+| Docker          | On the agent, Docker CLI with buildx from `docker:29-cli`, the host daemon through the mounted `/var/run/docker.sock`                                              |
+| Security        | Local administrator from `JENKINS_ADMIN_ID` and `JENKINS_ADMIN_PASSWORD`, no anonymous access                                                                      |
+| Credentials     | `github-token` from `GITHUB_USERNAME` and the Compose secret `GITHUB_TOKEN`, `container-registry` from `REGISTRY_USERNAME` and the Compose secret `REGISTRY_TOKEN` |
+| Multibranch job | `poschtiliste` with the GitHub branch source, the default behaviours, tag discovery and a scan every minute                                                        |
 
 The configuration as code plugin applies `jenkins/casc.yaml` on every start, so
 changes to these settings belong in the file and not in the web interface. The
@@ -983,6 +983,8 @@ $ npm run test:integration
 Release builds publish the production image to the GitHub Container Registry as
 `ghcr.io/giiovi/poschtiliste`. The "Publish image" stage only runs for the
 `main` branch and for Git tags, after all tests and the smoke test have passed.
+The multibranch job discovers tags but, unlike branches, does not build them
+automatically; start a tag build with "Build Now" on the tag under "Tags".
 Feature branches, pull requests and `develop` are built and tested but not
 published.
 
@@ -1004,12 +1006,18 @@ The image also carries the labels `org.opencontainers.image.version` and
 `org.opencontainers.image.source`. The source label links the package to this
 repository on GitHub, where it appears under "Packages".
 
-The registry login comes from a Jenkins credential and is never stored in the
-repository:
+The registry login comes from the Jenkins credential `container-registry` and
+is never stored in the repository:
 
 1. Create a GitHub personal access token (classic) with the `write:packages`
    scope for an account that may publish packages to `giiovi`.
-2. Add it under Manage Jenkins → Credentials → System → Global credentials as
+2. With the Jenkins from Docker Compose, set `REGISTRY_USERNAME` to the GitHub
+   user name and `REGISTRY_TOKEN` to the token in `.env` and recreate the
+   controller with `docker compose up --detach jenkins jenkins-agent`.
+   Configuration as code creates the credential from the Compose secret file
+   `/run/secrets/REGISTRY_TOKEN` on every start and would remove a credential
+   added in the web interface. On a Jenkins without configuration as code, add
+   it under Manage Jenkins → Credentials → System → Global credentials as
    "Username with password" with the ID `container-registry`: the GitHub user
    name as username and the token as password.
 3. Optional: set the global environment variable `REGISTRY_IMAGE` under Manage

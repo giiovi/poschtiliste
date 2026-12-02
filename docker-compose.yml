@@ -52,9 +52,11 @@ services:
       JENKINS_ADMIN_PASSWORD: ${JENKINS_ADMIN_PASSWORD:-}
       JENKINS_LOCATION_URL: http://localhost:${JENKINS_PORT:-8080}/
       GITHUB_USERNAME: ${GITHUB_USERNAME:-}
+      REGISTRY_USERNAME: ${REGISTRY_USERNAME:-}
     # a file instead of an environment variable, neither the builds nor "docker inspect" see the token
     secrets:
       - GITHUB_TOKEN
+      - REGISTRY_TOKEN
     volumes:
       - poschtiliste-jenkins-home:/var/jenkins_home
       - poschtiliste-jenkins-agent:/var/jenkins_agent
@@ -81,6 +83,8 @@ services:
 secrets:
   GITHUB_TOKEN:
     environment: GITHUB_TOKEN
+  REGISTRY_TOKEN:
+    environment: REGISTRY_TOKEN
 
 volumes:
   poschtiliste-database:
