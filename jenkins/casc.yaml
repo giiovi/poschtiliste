@@ -49,6 +49,12 @@ credentials:
               description: Registry login for the "Publish image" stage
               username: "${REGISTRY_USERNAME:-}"
               password: "${readFile:/run/secrets/REGISTRY_TOKEN}"
+          - file:
+              scope: GLOBAL
+              id: poschtiliste-production-env
+              description: Environment file of the production compose environment for the "Deploy" stage
+              fileName: production.env
+              secretBytes: "${readFileBase64:/run/secrets/PRODUCTION_ENV}"
 
 tool:
   nodejs:
