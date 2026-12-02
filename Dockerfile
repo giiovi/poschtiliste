@@ -24,6 +24,9 @@ RUN npm prune --omit=dev
 
 FROM node:24-trixie-slim AS runtime
 
+# links the published image to the repository in the github container registry
+LABEL org.opencontainers.image.source=https://github.com/giiovi/poschtiliste
+
 ENV NODE_ENV=production \
     PORT=3000 \
     DATABASE_CLIENT=sqlite3 \
