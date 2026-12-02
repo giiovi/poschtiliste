@@ -1,0 +1,100 @@
+# jenkins configuration as code, applied on every start. settings come from .env,
+# the github token from the docker compose secret file /run/secrets/GITHUB_TOKEN
+jenkins:
+  systemMessage: "Poschtiliste CI, configured by jenkins/casc.yaml"
+  # the controller runs no builds, they run on the agent docker-agent and cannot read the controller secrets
+  numExecutors: 0
+  nodes:
+    - permanent:
+        name: docker-agent
+        nodeDescription: "build agent from jenkins/agent.Dockerfile with node.js and the docker cli"
+        labelString: docker
+        remoteFS: /home/jenkins/agent
+        numExecutors: 2
+        retentionStrategy: always
+        launcher:
+          inbound:
+            webSocket: true
+            workDirSettings:
+              disabled: false
+              failIfWorkDirIsMissing: false
+              internalDir: remoting
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: "${JENKINS_ADMIN_ID:-admin}"
+          password: "${JENKINS_ADMIN_PASSWORD}"
+  authorizationStrategy:
+    loggedInUsersCanDoAnything:
+      allowAnonymousRead: false
+
+unclassified:
+  location:
+    url: "${JENKINS_LOCATION_URL:-http://localhost:8080/}"
+
+credentials:
+  system:
+    domainCredentials:
+      - credentials:
+          - usernamePassword:
+              scope: GLOBAL
+              id: github-token
+              description: GitHub personal access token for the multibranch scan
+              username: "${GITHUB_USERNAME:-}"
+              password: "${readFile:/run/secrets/GITHUB_TOKEN}"
+
+tool:
+  nodejs:
+    installations:
+      - name: node-24
+        home: /opt/node-24
+
+jobs:
+  - script: |
+      multibranchPipelineJob('poschtiliste') {
+        displayName('Poschtiliste')
+        branchSources {
+          branchSource {
+            source {
+              github {
+                id('poschtiliste-github')
+                repoOwner('giiovi')
+                repository('poschtiliste')
+                repositoryUrl('https://github.com/giiovi/poschtiliste')
+                configuredByUrl(true)
+                credentialsId('${GITHUB_CREDENTIALS_ID}')
+                traits {
+                  gitHubBranchDiscovery {
+                    strategyId(1)
+                  }
+                  gitHubPullRequestDiscovery {
+                    strategyId(1)
+                  }
+                  gitHubForkDiscovery {
+                    strategyId(1)
+                    trust {
+                      gitHubTrustPermissions()
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+        factory {
+          workflowBranchProjectFactory {
+            scriptPath('Jenkinsfile')
+          }
+        }
+        triggers {
+          periodicFolderTrigger {
+            interval('1m')
+          }
+        }
+        orphanedItemStrategy {
+          discardOldItems {
+            numToKeep(10)
+          }
+        }
+      }
