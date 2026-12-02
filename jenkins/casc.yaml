@@ -43,6 +43,12 @@ credentials:
               description: GitHub personal access token for the multibranch scan
               username: "${GITHUB_USERNAME:-}"
               password: "${readFile:/run/secrets/GITHUB_TOKEN}"
+          - usernamePassword:
+              scope: GLOBAL
+              id: container-registry
+              description: Registry login for the "Publish image" stage
+              username: "${REGISTRY_USERNAME:-}"
+              password: "${readFile:/run/secrets/REGISTRY_TOKEN}"
 
 tool:
   nodejs:
@@ -68,6 +74,7 @@ jobs:
                   gitHubBranchDiscovery {
                     strategyId(1)
                   }
+                  gitHubTagDiscovery()
                   gitHubPullRequestDiscovery {
                     strategyId(1)
                   }
