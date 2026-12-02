@@ -6,14 +6,53 @@ Poschtilischte ist eine gemeinsame Einkaufsliste für das ICT-Modul 324,
 DevOps-Prozesse anwenden.
 
 Die Applikation verwendet ein ExpressJS-/TypeScript-Backend, ein Vue-Frontend
-und eine über Knex verwaltete SQLite-Datenbank. Die alte Chinook-Demo ist nicht
+und eine über Knex verwaltete Datenbank: SQLite für Entwicklung und Tests,
+PostgreSQL in der Docker-Compose-Umgebung. Die alte Chinook-Demo ist nicht
 Teil der Poschtilischte-API.
+
+## User guide
+
+Poschtilischte is a web app for shared shopping lists. Log in with your user
+name and password (development: see the seed logins below). On the dashboard
+create a list with `Neue Liste`, set the due date and assign other users. Open
+a list on your phone and check off items while shopping; all assigned users see
+the changes in realtime. Administrators manage users under `Benutzer`.
+
+See the full [user guide with screenshots](docs/user-guide.md).
 
 ## Setup
 
-Prepare a fresh clone with a single command:
+The setup is split by role. Every role needs the prerequisites; then follow
+the section that matches your task:
+
+- [Setup for developers](#setup-for-developers): run and change the application
+- [Setup for testers](#setup-for-testers): run the tests and prepare the test
+  database
+- [Setup for the CI environment](#setup-for-the-ci-environment): run the
+  Jenkins pipeline
+
+Problems during the setup are covered in [Troubleshooting](#troubleshooting).
+
+### Prerequisites
+
+| Tool           | Version                  | Needed for                                      |
+| -------------- | ------------------------ | ----------------------------------------------- |
+| Node.js        | 24 (see `.nvmrc`)        | Backend, frontend, tests and all npm commands   |
+| npm            | 11, bundled with Node.js | Dependencies and npm commands                   |
+| Git            | any current version      | Cloning and the pre-commit hook                 |
+| Docker Desktop | with Docker Compose v2   | Optional: production image, Compose and Jenkins |
+
+With nvm, `nvm use` selects the version from `.nvmrc`. The native modules
+`sqlite3` and `bcrypt` are downloaded as prebuilt binaries for Windows, macOS
+and Linux, so no compiler is needed.
+
+### Setup for developers
+
+Clone the repository and prepare it with a single command:
 
 ```shell
+$ git clone https://github.com/giiovi/poschtiliste.git
+$ cd poschtiliste
 $ npm run setup
 ```
 
@@ -30,17 +69,95 @@ $ npm run setup
    step is skipped with a hint. Use `npm run setup -- --no-docker` to skip it on
    purpose.
 
-The script can be run again at any time. The repository has no CI environment
-such as Jenkins yet, so the setup does not start one.
-
-Stop the container with `docker compose down`. It uses port 3000, so stop it
-before starting the backend locally with `npm run dev`.
-
-The individual steps can still be run by hand, starting with:
+The script can be run again at any time. The same steps by hand:
 
 ```shell
 $ npm install
+$ cp .env.example .env
+$ npm run db:migrate
+$ npm run db:seed
 ```
+
+Start the backend and, in a second terminal, the Vue development server:
+
+```shell
+$ npm run dev
+$ npm run dev:frontend
+```
+
+Open `http://localhost:5173` and log in with a seed user, for example `alice`
+with the password `alice1234` (see
+[Development seed data](#development-seed-data)). The Compose environment from
+step 4 also uses port 3000: stop it with `docker compose down` before
+`npm run dev`.
+
+Before committing, `npm run check` and `npm test` should pass; the pre-commit
+hook runs the same checks on every commit (see
+[Pre-commit checks](#pre-commit-checks)). The
+[npm command reference](#npm-command-reference) lists all commands.
+
+### Setup for testers
+
+The tests need only the installed dependencies, no running server and no
+manually prepared database:
+
+```shell
+$ npm install
+$ npm test
+```
+
+The integration tests create their SQLite databases themselves, in memory or
+in a temporary directory, and delete them afterwards (see
+[Integration-test database](#integration-test-database)). Run the test groups
+separately with:
+
+```shell
+$ npm run test:unit
+$ npm run test:integration
+$ npm run test:authorization
+$ npm run test:backend
+$ npm run test:frontend
+```
+
+For manual tests with Knex commands there is a separate, file-based test
+database. It is configured with `TEST_DATABASE_CLIENT` and
+`TEST_DATABASE_FILENAME` in `.env` (default `backend/data/test.sqlite`) and
+never touches the development data:
+
+```shell
+$ cp .env.example .env
+$ npm run db:migrate -- --env test
+$ npm run db:seed -- --env test
+```
+
+`npm run db:rollback -- --env test` empties it again. To test the running
+application by hand, follow the [Setup for developers](#setup-for-developers)
+and log in with the seed users.
+
+### Setup for the CI environment
+
+The CI environment is a Jenkins server that runs the `Jenkinsfile`. The
+quickest way is the Jenkins service of the Compose file, which needs Docker
+Desktop:
+
+1. Set `JENKINS_ADMIN_PASSWORD` in `.env`. For the multibranch scan also set
+   `GITHUB_USERNAME` and `GITHUB_TOKEN` (personal access token with the
+   `public_repo` scope).
+2. Start Jenkins:
+
+   ```shell
+   $ docker compose up --detach --build jenkins
+   ```
+
+3. Open `http://localhost:8080` and log in with `admin` and the password from
+   `.env`. The multibranch job `poschtiliste` scans the repository every minute
+   and builds branches and pull requests.
+
+Details are in [Jenkins with Docker Compose](#jenkins-with-docker-compose). For
+an existing Jenkins server follow
+[Manual Jenkins preparation](#manual-jenkins-preparation). The pipeline stages
+are described in
+[Continuous integration (Jenkins)](#continuous-integration-jenkins).
 
 ## Quick start for assessment
 
@@ -117,27 +234,42 @@ No database connection parameter is hardcoded in the Knex configuration. Copy
 Run these commands from the repository root. The root scripts delegate to the
 backend and frontend packages and propagate failures to the terminal and CI.
 
-| Command                      | Purpose                                              | When to run it                                       |
-| ---------------------------- | ---------------------------------------------------- | ---------------------------------------------------- |
-| `npm install`                | Install all workspace dependencies and Git hooks     | After cloning or changing dependencies               |
-| `npm run dev`                | Start the backend with automatic restarts            | During backend development                           |
-| `npm run dev:frontend`       | Start the Vue development server                     | In a second terminal during frontend development     |
-| `npm run build`              | Compile the backend and build the frontend bundle    | Before a release or production start                 |
-| `npm start`                  | Start the compiled backend                           | After `npm run build` in a production-like setup     |
-| `npm test`                   | Run all backend and frontend tests                   | Before every pull request                            |
-| `npm run test:unit`          | Run all tests except the integration tests           | For fast feedback while developing                   |
-| `npm run test:integration`   | Run API tests against isolated real SQLite databases | After backend or persistence changes                 |
-| `npm run test:authorization` | Run authorization tests with 100% coverage gates     | After authentication or permission changes           |
-| `npm run lint`               | Check backend and frontend source with ESLint        | While developing and before committing               |
-| `npm run format`             | Format supported repository files with Prettier      | After editing or when `format:check` fails           |
-| `npm run format:check`       | Verify formatting without modifying files            | Before committing and in CI                          |
-| `npm run check`              | Run lint and the formatting check together           | Before every pull request                            |
-| `npm run db:migrate`         | Apply pending development-database migrations        | After setup and after schema changes                 |
-| `npm run db:seed`            | Load reproducible development data                   | After migrations when sample data is needed          |
-| `npm run db:rollback`        | Roll back all development-database migrations        | When resetting or validating migration reversibility |
+| Command                      | Purpose                                                | When to run it                                       |
+| ---------------------------- | ------------------------------------------------------ | ---------------------------------------------------- |
+| `npm install`                | Install all workspace dependencies and Git hooks       | After cloning or changing dependencies               |
+| `npm run setup`              | Install, create `.env`, migrate, seed, start Compose   | Once after cloning, again after a reset              |
+| `npm run dev`                | Start the backend with automatic restarts              | During backend development                           |
+| `npm run dev:backend`        | Same as `npm run dev`                                  | During backend development                           |
+| `npm run serve`              | Alias of `npm run dev`                                 | During backend development                           |
+| `npm run dev:frontend`       | Start the Vue development server                       | In a second terminal during frontend development     |
+| `npm run build`              | Compile the backend and build the frontend bundle      | Before a release or production start                 |
+| `npm run build:backend`      | Compile only the backend TypeScript to `backend/dist/` | When checking backend type errors                    |
+| `npm run build:frontend`     | Type-check and bundle only the frontend                | When checking the production bundle                  |
+| `npm start`                  | Start the compiled backend                             | After `npm run build` in a production-like setup     |
+| `npm test`                   | Run all backend and frontend tests                     | Before every pull request                            |
+| `npm run test:backend`       | Run the complete backend Jest suite                    | After backend changes                                |
+| `npm run test:frontend`      | Run the frontend Vitest suite                          | After frontend changes                               |
+| `npm run test:unit`          | Run all tests except the integration tests             | For fast feedback while developing                   |
+| `npm run test:integration`   | Run API tests against isolated real SQLite databases   | After backend or persistence changes                 |
+| `npm run test:authorization` | Run authorization tests with 100% coverage gates       | After authentication or permission changes           |
+| `npm run lint`               | Check backend and frontend source with ESLint          | While developing and before committing               |
+| `npm run lint:backend`       | Run ESLint only for the backend                        | After backend changes                                |
+| `npm run lint:frontend`      | Run ESLint only for the frontend                       | After frontend changes                               |
+| `npm run format`             | Format supported repository files with Prettier        | After editing or when `format:check` fails           |
+| `npm run format:check`       | Verify formatting without modifying files              | Before committing and in CI                          |
+| `npm run check`              | Run lint and the formatting check together             | Before every pull request                            |
+| `npm run db:migrate`         | Apply pending development-database migrations          | After setup and after schema changes                 |
+| `npm run db:seed`            | Load reproducible development data                     | After migrations when sample data is needed          |
+| `npm run db:rollback`        | Roll back all development-database migrations          | When resetting or validating migration reversibility |
 
 Append `-- --env test` to a database command to target the separate test
 database, for example `npm run db:migrate -- --env test`.
+
+`npm install` also runs the `prepare` script, which activates the Husky Git
+hooks; it is not meant to be called directly. The workspaces have their own
+scripts as well. `npm --prefix frontend run preview` serves the built frontend
+bundle locally; the other workspace scripts are the targets of the root
+commands above.
 
 ## Database migrations
 
@@ -368,6 +500,29 @@ edit (username, role), delete and reset the password of a user, using the
 cannot be changed. Backend errors are translated to German messages in
 `frontend/src/api/admin-users.ts`.
 
+## Installable app and offline reading
+
+The production build is a Progressive Web App generated by
+[vite-plugin-pwa](https://vite-pwa-org.netlify.app/) (`frontend/vite.config.ts`).
+It contains the web app manifest (`manifest.webmanifest`), the icons from
+`frontend/public` and a Workbox service worker (`sw.js`). Browsers offer to
+install the app once it is served over HTTPS or from `localhost`. The service
+worker is not active in `npm run dev`, use `npm run build` with `npm start` or
+the Docker image to try it.
+
+- The app shell (HTML, JavaScript, CSS, icons) is precached, so the app starts
+  without a network. Updates are installed automatically on the next visit.
+- `GET /api/auth/me`, `/api/users` and `/api/lists/**` are cached with
+  _network first_: online the backend always answers, offline the last
+  response is used. Lists and items that were opened once stay readable.
+- Changes need a connection. While the browser is offline a banner below the
+  app bar says so (`frontend/src/components/OfflineBanner.vue`).
+- Cached responses belong to the logged-in user. They are removed on login,
+  logout and when no session exists (`frontend/src/offline/offline-cache.ts`).
+- The icons were generated from `frontend/public/logo.svg` with
+  `npx @vite-pwa/assets-generator --preset minimal-2023 public/logo.svg` inside
+  `frontend`.
+
 ## Login API
 
 `POST /api/auth/login` accepts a JSON body containing `username` and `password`.
@@ -486,6 +641,9 @@ The image itself still defaults to SQLite (`DATABASE_CLIENT=sqlite3`,
 `DATABASE_FILENAME=/data/poschtiliste.sqlite`) and fixes `NODE_ENV=production`,
 `PORT=3000` and `FRONTEND_DIST_DIR=/app/frontend/dist` (see
 [Production Docker image](#production-docker-image)).
+
+The optional services `jenkins` and `jenkins-agent` only start on request, see
+[Jenkins with Docker Compose](#jenkins-with-docker-compose).
 
 ### Migrations
 
@@ -732,12 +890,94 @@ marks the build as failed. The test stages write JUnit reports to
 after a failure. The results appear under "Test Result" on the build page and
 as a trend on the job page.
 
+### Jenkins with Docker Compose
+
+`docker-compose.yml` contains a ready-to-use Jenkins: the controller in the
+service `jenkins` and a build agent in the service `jenkins-agent`. Both belong
+to the Compose profile `jenkins`, so `docker compose up` for the application
+does not start them. Set the administrator password in `.env` and start them
+with:
+
+```shell
+$ docker compose up --detach --build jenkins jenkins-agent
+```
+
+Jenkins is then available on `http://localhost:8080` with the user `admin`.
+The images in `jenkins/` and the configuration in `jenkins/casc.yaml` replace
+the manual preparation below:
+
+| Part            | Reproducible through                                                                                                              |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Jenkins         | Controller from the pinned image `jenkins/jenkins:2.580.2-lts-jdk21`, setup wizard disabled, no executors                         |
+| Build agent     | `docker-agent` from `jenkins/agent.Dockerfile` on the pinned Debian trixie image `jenkins/inbound-agent`, connects over WebSocket |
+| Plugins         | `jenkins/plugins.txt` with pinned versions, `jenkins-plugin-cli` adds their dependencies during the build                         |
+| Node.js         | On the agent, copied from `node:24-trixie-slim` to `/opt/node-24` and registered as the NodeJS installation `node-24`             |
+| Docker          | On the agent, Docker CLI with buildx from `docker:29-cli`, the host daemon through the mounted `/var/run/docker.sock`             |
+| Security        | Local administrator from `JENKINS_ADMIN_ID` and `JENKINS_ADMIN_PASSWORD`, no anonymous access                                     |
+| Credentials     | `github-token` from `GITHUB_USERNAME` and the Compose secret `GITHUB_TOKEN`                                                       |
+| Multibranch job | `poschtiliste` with the GitHub branch source, the default behaviours and a scan every minute                                      |
+
+The configuration as code plugin applies `jenkins/casc.yaml` on every start, so
+changes to these settings belong in the file and not in the web interface. The
+multibranch job uses the token only when `GITHUB_TOKEN` is set, otherwise it
+scans anonymously with the low GitHub rate limit. Jenkins refuses to start
+without `JENKINS_ADMIN_PASSWORD`.
+
+The agent receives its connection secret from the controller: on every start,
+`jenkins/agent-secret.groovy` writes it to the volume `poschtiliste-jenkins-agent`,
+which the agent mounts read-only. The agent waits for this file and then
+connects; until then, builds wait in the queue.
+
+| Variable                 | Default | Purpose                                                                    |
+| ------------------------ | ------- | -------------------------------------------------------------------------- |
+| `JENKINS_ADMIN_PASSWORD` | none    | Password of the Jenkins administrator, required to start Jenkins           |
+| `JENKINS_ADMIN_ID`       | `admin` | User name of the Jenkins administrator                                     |
+| `JENKINS_PORT`           | `8080`  | Host port of the Jenkins web interface                                     |
+| `DOCKER_GID`             | `0`     | Group of `/var/run/docker.sock`, `0` on Docker Desktop                     |
+| `GITHUB_USERNAME`        | empty   | GitHub user that owns the token                                            |
+| `GITHUB_TOKEN`           | empty   | Personal access token, read as the secret file `/run/secrets/GITHUB_TOKEN` |
+
+On a Linux host the socket belongs to the `docker` group. Set `DOCKER_GID` to
+its id, for example with `getent group docker | cut -d: -f3`.
+
+Jobs, build history and plugin data live in the named volume
+`poschtiliste-jenkins-home` and survive `docker compose down` and `up`. A plain
+`docker compose down` ignores the profile and keeps Jenkins running. With the
+profile, `down` removes all containers including the application, and `up`
+starts Jenkins again:
+
+```shell
+$ docker compose --profile jenkins down
+$ docker compose up --detach jenkins jenkins-agent
+```
+
+To stop only Jenkins, use `docker compose stop jenkins jenkins-agent`. To start
+over with an empty Jenkins, remove its volumes after `down` with
+`docker volume rm poschtiliste-jenkins-home poschtiliste-jenkins-agent`; the
+next start creates the configured job again. `down --volumes` would delete the
+database volume as well.
+
+The controller runs no builds (`numExecutors: 0`); every stage runs on
+`docker-agent`. The GitHub token only exists on the controller, and there as
+the file `/run/secrets/GITHUB_TOKEN` instead of an environment variable, so
+neither the environment of a build nor `docker inspect` shows it. The agent
+container has neither the token nor the Jenkins home with the stored
+credentials.
+
+The agent controls the Docker daemon of the host through the socket, which the
+pipeline needs for its images and test containers. Docker access equals root
+access to the host, so a build could still reach the controller container
+through it. Jenkins therefore only runs `Jenkinsfile` changes from branches of
+this repository and from pull requests of users with write access; pull
+requests from other forks run with the `Jenkinsfile` of their target branch.
+Keep this Jenkins unreachable from untrusted networks.
+
 ### Manual Jenkins preparation
 
-These steps reproduce the current CI environment on an empty Jenkins instance.
-They are needed once per instance; job configuration then remains in
-`JENKINS_HOME` and the versioned `Jenkinsfile` remains the source of truth for
-the pipeline stages:
+These steps reproduce the current CI environment on an empty Jenkins instance
+that is not started with Docker Compose. They are needed once per instance;
+job configuration then remains in `JENKINS_HOME`, and the versioned
+`Jenkinsfile` remains the source of truth for the pipeline stages:
 
 1. Use a Jenkins LTS controller or agent on Linux with internet access to
    GitHub, nodejs.org and the npm registry. The native `sqlite3` module needs
@@ -748,9 +988,9 @@ the pipeline stages:
    Jenkins itself runs in a container, mount `/var/run/docker.sock` into it
    and add the group of the socket with `--group-add`.
 3. Install the plugins under Manage Jenkins → Plugins → Available plugins:
-   Pipeline (`workflow-aggregator`), Git (`git`), JUnit (`junit`) and NodeJS
-   (`nodejs`). "Install suggested plugins" in the setup wizard already covers
-   all except NodeJS.
+   Pipeline (`workflow-aggregator`), Git (`git`), GitHub Branch Source
+   (`github-branch-source`), JUnit (`junit`) and NodeJS (`nodejs`). "Install
+   suggested plugins" in the setup wizard already covers all except NodeJS.
 4. Add a Node.js installation under Manage Jenkins → Tools → NodeJS
    installations:
    - Name: `node-24`, it must match `tools { nodejs 'node-24' }` in the
@@ -759,35 +999,59 @@ the pipeline stages:
 
    Jenkins downloads Node.js on the first build.
 
-5. Credentials are not needed to clone the current public repository. For a
-   private repository, add a narrowly scoped GitHub token under Manage Jenkins
-   → Credentials, give it an identifiable ID such as `github-token`, and
-   select it only in the SCM configuration. Do not store it in the repository,
-   `Jenkinsfile`, build parameters or global build environment.
-6. Create the automation job with New Item → Pipeline and use the name
-   `poschtiliste-develop`:
-   - Definition: Pipeline script from SCM
-   - SCM: Git, Repository URL `https://github.com/giiovi/poschtiliste.git`
-   - Branch Specifier: `*/develop` or the branch to build
-   - Script Path: `Jenkinsfile`
-   - Lightweight checkout: enabled
-   - Build retention: the `Jenkinsfile` keeps the latest 20 builds
-7. Save the job and select "Build Now". Verify that Checkout, Install, Lint,
-   Docker build, Unit tests, Integration tests and Smoke test are green and
-   that the three JUnit reports appear under "Test Result".
+5. Create a GitHub personal access token (classic) with the `public_repo`
+   scope, or `repo` for a private repository, under GitHub → Settings →
+   Developer settings. Store it under Manage Jenkins → Credentials → System →
+   Global credentials → Add Credentials:
+   - Kind: Username with password
+   - Username: the GitHub user that owns the token
+   - Password: the token
+   - ID: `github-token`
 
-The current repository defines one Pipeline job. It builds the selected branch
-from scratch; feature branches or pull requests can be checked by temporarily
-changing the Branch Specifier or by creating another job with the same
-`Jenkinsfile`. The pipeline itself intentionally contains no deployment stage:
-a green build proves the source, tests and production image, but does not
-replace a running environment.
+   The token exists only in the encrypted Jenkins credential store. The
+   repository contains no secrets, and the `Jenkinsfile` references no
+   credential.
 
-Automatic GitHub triggers are tracked separately in issue #44 and are not yet
-part of `develop`. Until that issue is merged and verified, "Build Now" is the
-truthful trigger for this documented configuration. This distinction prevents
-the operations guide from claiming CI evidence that the repository does not
-yet provide.
+6. Create the job with New Item → Multibranch Pipeline:
+   - Branch Sources → Add source → GitHub, Credentials `github-token`,
+     Repository HTTPS URL `https://github.com/giiovi/poschtiliste`
+   - Keep the default behaviours: discover branches except those filed as pull
+     requests, pull requests from the repository and pull requests from forks
+     of users with write access
+   - Build Configuration: by Jenkinsfile, Script Path `Jenkinsfile`
+   - Scan Multibranch Pipeline Triggers: "Periodically if not otherwise run"
+     with an interval of 1 minute
+
+   Jenkins then reads the repository with the token, creates one job per
+   branch and per pull request (`PR-<number>`) that contains a `Jenkinsfile`
+   and builds it.
+
+### Automatic triggers
+
+| Trigger          | Configured in                   | Starts a build when                                    |
+| ---------------- | ------------------------------- | ------------------------------------------------------ |
+| Multibranch scan | Multibranch job, 1 minute       | A branch or pull request is new or has a new commit    |
+| GitHub webhook   | GitHub repository settings      | GitHub reports a push or pull request event (optional) |
+| Nightly cron     | `triggers` in the `Jenkinsfile` | Every night around 02:00 for `develop` and `main`      |
+
+The periodic scan works without any inbound connection, so it also covers a
+Jenkins on a developer machine. Each scan asks the GitHub API for the branches
+and pull requests and builds every head whose commit changed since the last
+scan. A push is therefore built at the latest about one minute later. The scan
+needs the token: without credentials GitHub allows only 60 API requests per
+hour, and Jenkins then delays the scans by several minutes.
+
+A Jenkins that GitHub can reach can be triggered immediately with a webhook.
+Add it in the GitHub repository under Settings → Webhooks with the payload URL
+`https://<jenkins-host>/github-webhook/`, content type `application/json` and
+the events "Pushes" and "Pull requests". The scan interval can then be raised,
+for example to one hour, and only serves as a fallback.
+
+The cron trigger builds `develop` and `main` every night even without a new
+commit, so failures caused by updated base images or external services become
+visible early. `H` spreads the start time within the hour. Jenkins applies the
+trigger after the first build of the branch, and other branches get no
+schedule.
 
 After a Jenkins restart, open the job and run it again. A successful clean
 build demonstrates that the environment is reconstructible from the Git
@@ -799,6 +1063,32 @@ Run the test stages locally with:
 ```shell
 $ npm run test:unit
 $ npm run test:integration
+```
+
+## Troubleshooting
+
+| Problem                                                                      | Cause                                                                     | Solution                                                                                         |
+| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `Missing required environment variable: DATABASE_CLIENT` or `SESSION_SECRET` | `.env` is missing or incomplete                                           | `cp .env.example .env`, then compare it with `.env.example`                                      |
+| `npm install` prints `deprecated` warnings and an `npm audit` notice         | Transitive dependencies of the build and test tools                       | No action needed, the installation succeeded if it ends without `ERR!`                           |
+| `SQLITE_ERROR: no such table: users`                                         | The migrations were not applied to this database                          | `npm run db:migrate`, for the test database `npm run db:migrate -- --env test`                   |
+| Login with `alice` or `admin` fails locally                                  | The database has no seed data, for example after a rollback               | `npm run db:seed`                                                                                |
+| `EADDRINUSE: address already in use :::3000`                                 | The Compose environment or another backend already uses port 3000         | `docker compose down` or stop the other process, the Vite proxy expects the backend on port 3000 |
+| The frontend shows network errors on `http://localhost:5173`                 | The backend is not running, Vite forwards `/api` to port 3000             | Start `npm run dev` in a second terminal                                                         |
+| `npm install` fails with errors from `node-gyp`, `sqlite3` or `bcrypt`       | Wrong Node.js version, no prebuilt binary matches                         | Use Node.js 24 (`nvm use`), delete `node_modules` and run `npm install` again                    |
+| `required variable POSTGRES_PASSWORD is missing a value`                     | Docker Compose needs secrets from `.env`, also for `docker compose down`  | Create `.env` from `.env.example` and set `SESSION_SECRET` and `POSTGRES_PASSWORD`               |
+| `GLIBC_2.38' not found` from `node_sqlite3.node`                             | An image or build server with an older glibc, for example Debian bookworm | Use the Debian trixie based images from the `Dockerfile` and `jenkins/Dockerfile`                |
+| The commit is rejected by the pre-commit hook                                | ESLint error, unformatted staged file or failing test                     | `npm run format`, fix the reported error, `npm test`, then commit again                          |
+| Jenkins does not start: `JENKINS_ADMIN_PASSWORD must be set in .env`         | The administrator password is missing                                     | Set `JENKINS_ADMIN_PASSWORD` in `.env` and run `docker compose up --detach jenkins`              |
+| Jenkins: `permission denied while trying to connect to the Docker daemon`    | The `jenkins` user is not in the group of `/var/run/docker.sock`          | Set `DOCKER_GID` (Linux: `getent group docker \| cut -d: -f3`) and recreate the container        |
+| Jenkins scans slowly, log shows `Jenkins-Imposed API Limiter`                | No GitHub token, anonymous access allows 60 requests per hour             | Set `GITHUB_USERNAME` and `GITHUB_TOKEN` in `.env` and restart Jenkins                           |
+
+Reset the local development database completely with:
+
+```shell
+$ npm run db:rollback
+$ npm run db:migrate
+$ npm run db:seed
 ```
 
 ## Source structure
@@ -819,5 +1109,9 @@ The Vue 3 TypeScript application lives in `frontend/`:
 - `frontend/src/views/` contains the routed pages.
 - `frontend/src/api/` contains the typed fetch helpers for the backend routes.
 - `frontend/src/types/` mirrors the API types of the backend.
+- `frontend/src/offline/` tracks the network status and clears the offline
+  cache.
+- `frontend/public/` contains the app icons, which are copied unchanged.
 - `frontend/src/main.ts` initializes Vue.
-- `frontend/vite.config.ts` configures Vite and the development API proxy.
+- `frontend/vite.config.ts` configures Vite, the development API proxy and the
+  PWA build.
