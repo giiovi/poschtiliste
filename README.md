@@ -8,6 +8,16 @@ Die Applikation verwendet ein ExpressJS-/TypeScript-Backend, ein Vue-Frontend
 und eine über Knex verwaltete SQLite-Datenbank. Die alte Chinook-Demo ist nicht
 Teil der Poschtilischte-API.
 
+## User guide
+
+Poschtilischte is a web app for shared shopping lists. Log in with your user
+name and password (development: see the seed logins below). On the dashboard
+create a list with `Neue Liste`, set the due date and assign other users. Open
+a list on your phone and check off items while shopping; all assigned users see
+the changes in realtime. Administrators manage users under `Benutzer`.
+
+See the full [user guide with screenshots](docs/user-guide.md).
+
 ## Setup
 
 Prepare a fresh clone with a single command:
