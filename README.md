@@ -1117,6 +1117,15 @@ The `version` in the root `package.json` is the release version, and the
 of `develop` into `main` with a Git tag `vMAJOR.MINOR.PATCH` and a GitHub
 Release with release notes.
 
+The release steps below need, besides Git, Node.js and Docker, the
+[GitHub CLI](https://cli.github.com/) `gh` (tested with version 2.89). Install
+it as described on that page, for example with `winget install --id GitHub.cli`
+on Windows or `brew install gh` on macOS, and log in once with
+`gh auth login`; the account needs write access to the repository. Without
+`gh`, steps 5 and 6 work in the web interface as well: under "Releases" →
+"Draft a new release" choose the tag, select "Generate release notes", publish
+the release and attach the tar file under "Attach binaries".
+
 | Branch                    | Purpose                                                                     |
 | ------------------------- | --------------------------------------------------------------------------- |
 | `feature/<issue>-<topic>` | Work on one issue, branched from `develop` and merged by pull request       |
