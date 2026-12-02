@@ -871,15 +871,16 @@ installs Node.js and all dependencies itself, so the build server needs no
 prepared project environment. The tests need no `.env` file either: they create
 their configuration and SQLite databases in memory or in temporary directories.
 
-| Stage             | Command                                                 | Purpose                                                    |
-| ----------------- | ------------------------------------------------------- | ---------------------------------------------------------- |
-| Checkout          | `deleteDir()`, `checkout scm`                           | Start from an empty workspace with the built commit        |
-| Install           | `npm ci`                                                | Install the locked dependencies for the lint stage         |
-| Lint              | `npm run check`                                         | Run ESLint and the Prettier formatting check               |
-| Docker build      | `docker build --target test`, `docker build`            | Build the test image and the production image              |
-| Unit tests        | backend `test:unit`, frontend `test` in the test image  | Run Jest without integration tests and the Vitest suite    |
-| Integration tests | backend `test:integration` in the test image            | Run the API tests against real file-based SQLite databases |
-| Smoke test        | `docker run` of the production image, `GET /api/health` | Check that the production container starts and answers     |
+| Stage             | Command                                                 | Purpose                                                                   |
+| ----------------- | ------------------------------------------------------- | ------------------------------------------------------------------------- |
+| Checkout          | `deleteDir()`, `checkout scm`                           | Start from an empty workspace with the built commit                       |
+| Install           | `npm ci`                                                | Install the locked dependencies for the lint stage                        |
+| Lint              | `npm run check`                                         | Run ESLint and the Prettier formatting check                              |
+| Docker build      | `docker build --target test`, `docker build`            | Build the test image and the production image                             |
+| Unit tests        | backend `test:unit`, frontend `test` in the test image  | Run Jest without integration tests and the Vitest suite                   |
+| Integration tests | backend `test:integration` in the test image            | Run the API tests against real file-based SQLite databases                |
+| Smoke test        | `docker run` of the production image, `GET /api/health` | Check that the production container starts and answers                    |
+| Publish image     | `docker push` of the version and `latest` tags          | `main` and tag builds only, see [Container registry](#container-registry) |
 
 The `test` stage of the `Dockerfile` contains the compiled application, all
 dependencies including the development dependencies and the tests. The test
@@ -919,16 +920,16 @@ Jenkins is then available on `http://localhost:8080` with the user `admin`.
 The images in `jenkins/` and the configuration in `jenkins/casc.yaml` replace
 the manual preparation below:
 
-| Part            | Reproducible through                                                                                                              |
-| --------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| Jenkins         | Controller from the pinned image `jenkins/jenkins:2.580.2-lts-jdk21`, setup wizard disabled, no executors                         |
-| Build agent     | `docker-agent` from `jenkins/agent.Dockerfile` on the pinned Debian trixie image `jenkins/inbound-agent`, connects over WebSocket |
-| Plugins         | `jenkins/plugins.txt` with pinned versions, `jenkins-plugin-cli` adds their dependencies during the build                         |
-| Node.js         | On the agent, copied from `node:24-trixie-slim` to `/opt/node-24` and registered as the NodeJS installation `node-24`             |
-| Docker          | On the agent, Docker CLI with buildx from `docker:29-cli`, the host daemon through the mounted `/var/run/docker.sock`             |
-| Security        | Local administrator from `JENKINS_ADMIN_ID` and `JENKINS_ADMIN_PASSWORD`, no anonymous access                                     |
-| Credentials     | `github-token` from `GITHUB_USERNAME` and the Compose secret `GITHUB_TOKEN`                                                       |
-| Multibranch job | `poschtiliste` with the GitHub branch source, the default behaviours and a scan every minute                                      |
+| Part            | Reproducible through                                                                                                                                               |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Jenkins         | Controller from the pinned image `jenkins/jenkins:2.580.2-lts-jdk21`, setup wizard disabled, no executors                                                          |
+| Build agent     | `docker-agent` from `jenkins/agent.Dockerfile` on the pinned Debian trixie image `jenkins/inbound-agent`, connects over WebSocket                                  |
+| Plugins         | `jenkins/plugins.txt` with pinned versions, `jenkins-plugin-cli` adds their dependencies during the build                                                          |
+| Node.js         | On the agent, copied from `node:24-trixie-slim` to `/opt/node-24` and registered as the NodeJS installation `node-24`                                              |
+| Docker          | On the agent, Docker CLI with buildx from `docker:29-cli`, the host daemon through the mounted `/var/run/docker.sock`                                              |
+| Security        | Local administrator from `JENKINS_ADMIN_ID` and `JENKINS_ADMIN_PASSWORD`, no anonymous access                                                                      |
+| Credentials     | `github-token` from `GITHUB_USERNAME` and the Compose secret `GITHUB_TOKEN`, `container-registry` from `REGISTRY_USERNAME` and the Compose secret `REGISTRY_TOKEN` |
+| Multibranch job | `poschtiliste` with the GitHub branch source, the default behaviours, tag discovery and a scan every minute                                                        |
 
 The configuration as code plugin applies `jenkins/casc.yaml` on every start, so
 changes to these settings belong in the file and not in the web interface. The
@@ -1077,6 +1078,68 @@ Run the test stages locally with:
 $ npm run test:unit
 $ npm run test:integration
 ```
+
+## Container registry
+
+Release builds publish the production image to the GitHub Container Registry as
+`ghcr.io/giiovi/poschtiliste`. The "Publish image" stage only runs for the
+`main` branch and for Git tags, after all tests and the smoke test have passed.
+The multibranch job discovers tags but, unlike branches, does not build them
+automatically; start a tag build with "Build Now" on the tag under "Tags".
+Feature branches, pull requests and `develop` are built and tested but not
+published.
+
+Every published build gets two tags:
+
+| Tag      | Example                              | Source                                                                          |
+| -------- | ------------------------------------ | ------------------------------------------------------------------------------- |
+| version  | `ghcr.io/giiovi/poschtiliste:0.1.0`  | Git tag without the leading `v`, otherwise `version` in the root `package.json` |
+| `latest` | `ghcr.io/giiovi/poschtiliste:latest` | The most recent release build                                                   |
+
+Published versions are immutable. Before pushing, the stage checks with
+`docker buildx imagetools inspect` whether the version tag already exists in
+the registry. If it does, the stage publishes nothing and the build stays
+green, so rebuilds of a released version, such as the nightly build of `main`,
+neither overwrite the version tag nor move `latest`. A new release therefore
+needs a new `version` in `package.json`.
+
+The image also carries the labels `org.opencontainers.image.version` and
+`org.opencontainers.image.source`. The source label links the package to this
+repository on GitHub, where it appears under "Packages".
+
+The registry login comes from the Jenkins credential `container-registry` and
+is never stored in the repository:
+
+1. Create a GitHub personal access token (classic) with the `write:packages`
+   scope for an account that may publish packages to `giiovi`.
+2. With the Jenkins from Docker Compose, set `REGISTRY_USERNAME` to the GitHub
+   user name and `REGISTRY_TOKEN` to the token in `.env` and recreate the
+   controller with `docker compose up --detach jenkins jenkins-agent`.
+   Configuration as code creates the credential from the Compose secret file
+   `/run/secrets/REGISTRY_TOKEN` on every start and would remove a credential
+   added in the web interface. On a Jenkins without configuration as code, add
+   it under Manage Jenkins → Credentials → System → Global credentials as
+   "Username with password" with the ID `container-registry`: the GitHub user
+   name as username and the token as password.
+3. Optional: set the global environment variable `REGISTRY_IMAGE` under Manage
+   Jenkins → System → Global properties to publish to another repository, for
+   example `docker.io/<user>/poschtiliste`. The registry host is the part
+   before the first `/`.
+
+The stage logs in with a temporary Docker configuration that is deleted at the
+end of the step, so the token is not kept on the Jenkins host. The version and
+`latest` tags stay in the local image store of the Docker host; remove old
+versions with `docker image rm` when they are no longer needed.
+
+Pull a published image with:
+
+```shell
+$ docker pull ghcr.io/giiovi/poschtiliste:0.1.0
+```
+
+New packages on GitHub are private. Change the visibility under the package
+settings to public, or log in with `docker login ghcr.io` and a token with the
+`read:packages` scope before pulling.
 
 ## Troubleshooting
 

@@ -44,6 +44,10 @@ pipeline {
         script {
           // unique image and container names per job and build, docker allows only some characters
           env.CI_TAG = env.BUILD_TAG.replaceAll('[^A-Za-z0-9_.-]', '-').toLowerCase()
+          // release version from a v1.2.3 git tag, otherwise from the root package.json
+          env.APP_VERSION = env.TAG_NAME ? env.TAG_NAME.replaceFirst('^v', '') : sh(script: 'node -p "require(\'./package.json\').version"', returnStdout: true).trim()
+          // a global REGISTRY_IMAGE environment variable in jenkins overrides the default repository
+          env.REGISTRY_IMAGE = env.REGISTRY_IMAGE ?: 'ghcr.io/giiovi/poschtiliste'
         }
       }
     }
@@ -64,7 +68,7 @@ pipeline {
     stage('Docker build') {
       steps {
         sh 'docker build --target test --tag "poschtiliste-test:$CI_TAG" .'
-        sh 'docker build --tag "poschtiliste:$CI_TAG" .'
+        sh 'docker build --label "org.opencontainers.image.version=$APP_VERSION" --tag "poschtiliste:$CI_TAG" .'
       }
     }
 
@@ -108,6 +112,36 @@ pipeline {
       post {
         always {
           sh 'docker rm --force "$CI_TAG-smoke" || true'
+        }
+      }
+    }
+
+    stage('Publish image') {
+      // release builds only, see "Container registry" in the readme
+      when {
+        anyOf {
+          branch 'main'
+          buildingTag()
+        }
+      }
+      steps {
+        withCredentials([usernamePassword(credentialsId: 'container-registry', usernameVariable: 'REGISTRY_USERNAME', passwordVariable: 'REGISTRY_PASSWORD')]) {
+          sh '''
+            # temporary docker configuration, the registry login is not kept on the jenkins host
+            DOCKER_CONFIG="$(mktemp -d)"
+            export DOCKER_CONFIG
+            trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+            printf '%s' "$REGISTRY_PASSWORD" | docker login "${REGISTRY_IMAGE%%/*}" --username "$REGISTRY_USERNAME" --password-stdin
+            # published versions are immutable, rebuilds of a released version (for example the nightly build) publish nothing
+            if docker buildx imagetools inspect "$REGISTRY_IMAGE:$APP_VERSION" > /dev/null 2>&1; then
+              echo "$REGISTRY_IMAGE:$APP_VERSION is already published, a new release needs a new version in package.json"
+              exit 0
+            fi
+            for tag in "$APP_VERSION" latest; do
+              docker tag "poschtiliste:$CI_TAG" "$REGISTRY_IMAGE:$tag"
+              docker push "$REGISTRY_IMAGE:$tag"
+            done
+          '''
         }
       }
     }

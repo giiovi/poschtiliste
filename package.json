@@ -1,6 +1,6 @@
 {
   "name": "m324-projektarbeit",
-  "version": "0.0.2",
+  "version": "0.1.0",
   "description": "ICT Modul M324 - DevOps-Prozesse - Webapp-Projektarbeit",
   "private": true,
   "workspaces": [
