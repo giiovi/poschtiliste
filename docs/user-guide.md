@@ -79,7 +79,7 @@ everyone else is redirected to the dashboard.
   under "Neuer Benutzer" and press "Anlegen".
 - "Bearbeiten": change username and role.
 - "Passwort zurücksetzen": set a new password.
-- "Löschen": delete a user.
+- "Löschen": delete a user after confirming with "Endgültig löschen".
 
 Your own account is marked "(du)"; it cannot be deleted and its role cannot be
 changed.
