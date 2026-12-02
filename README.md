@@ -156,10 +156,10 @@ Desktop:
 1. Set `JENKINS_ADMIN_PASSWORD` in `.env`. For the multibranch scan also set
    `GITHUB_USERNAME` and `GITHUB_TOKEN` (personal access token with the
    `public_repo` scope).
-2. Start Jenkins:
+2. Start the Jenkins controller and its build agent:
 
    ```shell
-   $ docker compose up --detach --build jenkins
+   $ docker compose up --detach --build jenkins jenkins-agent
    ```
 
 3. Open `http://localhost:8080` and log in with `admin` and the password from
@@ -1303,21 +1303,21 @@ and the version are not lost with the next release.
 
 ## Troubleshooting
 
-| Problem                                                                      | Cause                                                                     | Solution                                                                                         |
-| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `Missing required environment variable: DATABASE_CLIENT` or `SESSION_SECRET` | `.env` is missing or incomplete                                           | `cp .env.example .env`, then compare it with `.env.example`                                      |
-| `npm install` prints `deprecated` warnings and an `npm audit` notice         | Transitive dependencies of the build and test tools                       | No action needed, the installation succeeded if it ends without `ERR!`                           |
-| `SQLITE_ERROR: no such table: users`                                         | The migrations were not applied to this database                          | `npm run db:migrate`, for the test database `npm run db:migrate -- --env test`                   |
-| Login with `alice` or `admin` fails locally                                  | The database has no seed data, for example after a rollback               | `npm run db:seed`                                                                                |
-| `EADDRINUSE: address already in use :::3000`                                 | The Compose environment or another backend already uses port 3000         | `docker compose down` or stop the other process, the Vite proxy expects the backend on port 3000 |
-| The frontend shows network errors on `http://localhost:5173`                 | The backend is not running, Vite forwards `/api` to port 3000             | Start `npm run dev` in a second terminal                                                         |
-| `npm install` fails with errors from `node-gyp`, `sqlite3` or `bcrypt`       | Wrong Node.js version, no prebuilt binary matches                         | Use Node.js 24 (`nvm use`), delete `node_modules` and run `npm install` again                    |
-| `required variable POSTGRES_PASSWORD is missing a value`                     | Docker Compose needs secrets from `.env`, also for `docker compose down`  | Create `.env` from `.env.example` and set `SESSION_SECRET` and `POSTGRES_PASSWORD`               |
-| `GLIBC_2.38' not found` from `node_sqlite3.node`                             | An image or build server with an older glibc, for example Debian bookworm | Use the Debian trixie based images from the `Dockerfile` and `jenkins/Dockerfile`                |
-| The commit is rejected by the pre-commit hook                                | ESLint error, unformatted staged file or failing test                     | `npm run format`, fix the reported error, `npm test`, then commit again                          |
-| Jenkins does not start: `JENKINS_ADMIN_PASSWORD must be set in .env`         | The administrator password is missing                                     | Set `JENKINS_ADMIN_PASSWORD` in `.env` and run `docker compose up --detach jenkins`              |
-| Jenkins: `permission denied while trying to connect to the Docker daemon`    | The `jenkins` user is not in the group of `/var/run/docker.sock`          | Set `DOCKER_GID` (Linux: `getent group docker \| cut -d: -f3`) and recreate the container        |
-| Jenkins scans slowly, log shows `Jenkins-Imposed API Limiter`                | No GitHub token, anonymous access allows 60 requests per hour             | Set `GITHUB_USERNAME` and `GITHUB_TOKEN` in `.env` and restart Jenkins                           |
+| Problem                                                                      | Cause                                                                                   | Solution                                                                                                                           |
+| ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `Missing required environment variable: DATABASE_CLIENT` or `SESSION_SECRET` | `.env` is missing or incomplete                                                         | `cp .env.example .env`, then compare it with `.env.example`                                                                        |
+| `npm install` prints `deprecated` warnings and an `npm audit` notice         | Transitive dependencies of the build and test tools                                     | No action needed, the installation succeeded if it ends without `ERR!`                                                             |
+| `SQLITE_ERROR: no such table: users`                                         | The migrations were not applied to this database                                        | `npm run db:migrate`, for the test database `npm run db:migrate -- --env test`                                                     |
+| Login with `alice` or `admin` fails locally                                  | The database has no seed data, for example after a rollback                             | `npm run db:seed`                                                                                                                  |
+| `EADDRINUSE: address already in use :::3000`                                 | The Compose environment or another backend already uses port 3000                       | `docker compose down` or stop the other process, the Vite proxy expects the backend on port 3000                                   |
+| The frontend shows network errors on `http://localhost:5173`                 | The backend is not running, Vite forwards `/api` to port 3000                           | Start `npm run dev` in a second terminal                                                                                           |
+| `npm install` fails with errors from `node-gyp`, `sqlite3` or `bcrypt`       | Wrong Node.js version, no prebuilt binary matches                                       | Use Node.js 24 (`nvm use`), delete `node_modules` and run `npm install` again                                                      |
+| `required variable POSTGRES_PASSWORD is missing a value`                     | Docker Compose needs secrets from `.env`, also for `docker compose down`                | Create `.env` from `.env.example` and set `SESSION_SECRET` and `POSTGRES_PASSWORD`                                                 |
+| `GLIBC_2.38' not found` from `node_sqlite3.node`                             | An image or build server with an older glibc, for example Debian bookworm               | Use the Debian trixie based images from the `Dockerfile` and `jenkins/Dockerfile`                                                  |
+| The commit is rejected by the pre-commit hook                                | ESLint error, unformatted staged file or failing test                                   | `npm run format`, fix the reported error, `npm test`, then commit again                                                            |
+| Jenkins does not start: `JENKINS_ADMIN_PASSWORD must be set in .env`         | The administrator password is missing                                                   | Set `JENKINS_ADMIN_PASSWORD` in `.env` and run `docker compose up --detach jenkins jenkins-agent`                                  |
+| Jenkins: `permission denied while trying to connect to the Docker daemon`    | The user of the `jenkins-agent` container is not in the group of `/var/run/docker.sock` | Set `DOCKER_GID` (Linux: `getent group docker \| cut -d: -f3`) and run `docker compose up --detach --force-recreate jenkins-agent` |
+| Jenkins scans slowly, log shows `Jenkins-Imposed API Limiter`                | No GitHub token, anonymous access allows 60 requests per hour                           | Set `GITHUB_USERNAME` and `GITHUB_TOKEN` in `.env` and restart Jenkins                                                             |
 
 Reset the local development database completely with:
 
