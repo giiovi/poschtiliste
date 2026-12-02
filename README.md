@@ -468,7 +468,7 @@ The image itself still defaults to SQLite (`DATABASE_CLIENT=sqlite3`,
 `PORT=3000` and `FRONTEND_DIST_DIR=/app/frontend/dist` (see
 [Production Docker image](#production-docker-image)).
 
-The optional third service `jenkins` only starts on request, see
+The optional services `jenkins` and `jenkins-agent` only start on request, see
 [Jenkins with Docker Compose](#jenkins-with-docker-compose).
 
 ### Migrations
@@ -679,28 +679,30 @@ as a trend on the job page.
 
 ### Jenkins with Docker Compose
 
-`docker-compose.yml` contains a ready-to-use Jenkins in the service `jenkins`.
-It belongs to the Compose profile `jenkins`, so `docker compose up` for the
-application does not start it. Set the administrator password in `.env` and
-start it with:
+`docker-compose.yml` contains a ready-to-use Jenkins: the controller in the
+service `jenkins` and a build agent in the service `jenkins-agent`. Both belong
+to the Compose profile `jenkins`, so `docker compose up` for the application
+does not start them. Set the administrator password in `.env` and start them
+with:
 
 ```shell
-$ docker compose up --detach --build jenkins
+$ docker compose up --detach --build jenkins jenkins-agent
 ```
 
 Jenkins is then available on `http://localhost:8080` with the user `admin`.
-The image in `jenkins/` and the configuration in `jenkins/casc.yaml` replace
+The images in `jenkins/` and the configuration in `jenkins/casc.yaml` replace
 the manual preparation below:
 
-| Part            | Reproducible through                                                                                      |
-| --------------- | --------------------------------------------------------------------------------------------------------- |
-| Jenkins         | Pinned base image `jenkins/jenkins:2.580.2-lts-jdk21`, setup wizard disabled                              |
-| Plugins         | `jenkins/plugins.txt` with pinned versions, `jenkins-plugin-cli` adds their dependencies during the build |
-| Node.js         | Copied from `node:24-trixie-slim` to `/opt/node-24` and registered as the NodeJS installation `node-24`   |
-| Docker          | Docker CLI with buildx from `docker:29-cli`, the host daemon through the mounted `/var/run/docker.sock`   |
-| Security        | Local administrator from `JENKINS_ADMIN_ID` and `JENKINS_ADMIN_PASSWORD`, no anonymous access             |
-| Credentials     | `github-token` from `GITHUB_USERNAME` and `GITHUB_TOKEN`                                                  |
-| Multibranch job | `poschtiliste` with the GitHub branch source, the default behaviours and a scan every minute              |
+| Part            | Reproducible through                                                                                                              |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Jenkins         | Controller from the pinned image `jenkins/jenkins:2.580.2-lts-jdk21`, setup wizard disabled, no executors                         |
+| Build agent     | `docker-agent` from `jenkins/agent.Dockerfile` on the pinned Debian trixie image `jenkins/inbound-agent`, connects over WebSocket |
+| Plugins         | `jenkins/plugins.txt` with pinned versions, `jenkins-plugin-cli` adds their dependencies during the build                         |
+| Node.js         | On the agent, copied from `node:24-trixie-slim` to `/opt/node-24` and registered as the NodeJS installation `node-24`             |
+| Docker          | On the agent, Docker CLI with buildx from `docker:29-cli`, the host daemon through the mounted `/var/run/docker.sock`             |
+| Security        | Local administrator from `JENKINS_ADMIN_ID` and `JENKINS_ADMIN_PASSWORD`, no anonymous access                                     |
+| Credentials     | `github-token` from `GITHUB_USERNAME` and the Compose secret `GITHUB_TOKEN`                                                       |
+| Multibranch job | `poschtiliste` with the GitHub branch source, the default behaviours and a scan every minute                                      |
 
 The configuration as code plugin applies `jenkins/casc.yaml` on every start, so
 changes to these settings belong in the file and not in the web interface. The
@@ -708,14 +710,19 @@ multibranch job uses the token only when `GITHUB_TOKEN` is set, otherwise it
 scans anonymously with the low GitHub rate limit. Jenkins refuses to start
 without `JENKINS_ADMIN_PASSWORD`.
 
-| Variable                 | Default | Purpose                                                          |
-| ------------------------ | ------- | ---------------------------------------------------------------- |
-| `JENKINS_ADMIN_PASSWORD` | none    | Password of the Jenkins administrator, required to start Jenkins |
-| `JENKINS_ADMIN_ID`       | `admin` | User name of the Jenkins administrator                           |
-| `JENKINS_PORT`           | `8080`  | Host port of the Jenkins web interface                           |
-| `DOCKER_GID`             | `0`     | Group of `/var/run/docker.sock`, `0` on Docker Desktop           |
-| `GITHUB_USERNAME`        | empty   | GitHub user that owns the token                                  |
-| `GITHUB_TOKEN`           | empty   | Personal access token (classic) with the `public_repo` scope     |
+The agent receives its connection secret from the controller: on every start,
+`jenkins/agent-secret.groovy` writes it to the volume `poschtiliste-jenkins-agent`,
+which the agent mounts read-only. The agent waits for this file and then
+connects; until then, builds wait in the queue.
+
+| Variable                 | Default | Purpose                                                                    |
+| ------------------------ | ------- | -------------------------------------------------------------------------- |
+| `JENKINS_ADMIN_PASSWORD` | none    | Password of the Jenkins administrator, required to start Jenkins           |
+| `JENKINS_ADMIN_ID`       | `admin` | User name of the Jenkins administrator                                     |
+| `JENKINS_PORT`           | `8080`  | Host port of the Jenkins web interface                                     |
+| `DOCKER_GID`             | `0`     | Group of `/var/run/docker.sock`, `0` on Docker Desktop                     |
+| `GITHUB_USERNAME`        | empty   | GitHub user that owns the token                                            |
+| `GITHUB_TOKEN`           | empty   | Personal access token, read as the secret file `/run/secrets/GITHUB_TOKEN` |
 
 On a Linux host the socket belongs to the `docker` group. Set `DOCKER_GID` to
 its id, for example with `getent group docker | cut -d: -f3`.
@@ -728,19 +735,29 @@ starts Jenkins again:
 
 ```shell
 $ docker compose --profile jenkins down
-$ docker compose up --detach jenkins
+$ docker compose up --detach jenkins jenkins-agent
 ```
 
-To stop only Jenkins, use `docker compose stop jenkins`. To start over with an
-empty Jenkins, remove its volume after `down` with
-`docker volume rm poschtiliste-jenkins-home`; the next start creates the
-configured job again. `down --volumes` would delete the database volume as
-well.
+To stop only Jenkins, use `docker compose stop jenkins jenkins-agent`. To start
+over with an empty Jenkins, remove its volumes after `down` with
+`docker volume rm poschtiliste-jenkins-home poschtiliste-jenkins-agent`; the
+next start creates the configured job again. `down --volumes` would delete the
+database volume as well.
 
-The builds run on the Jenkins controller itself. They can read its environment
-variables, including the token, and control the Docker daemon of the host
-through the socket, which equals root access to the host. Only use this Jenkins
-for this repository and keep it unreachable from untrusted networks.
+The controller runs no builds (`numExecutors: 0`); every stage runs on
+`docker-agent`. The GitHub token only exists on the controller, and there as
+the file `/run/secrets/GITHUB_TOKEN` instead of an environment variable, so
+neither the environment of a build nor `docker inspect` shows it. The agent
+container has neither the token nor the Jenkins home with the stored
+credentials.
+
+The agent controls the Docker daemon of the host through the socket, which the
+pipeline needs for its images and test containers. Docker access equals root
+access to the host, so a build could still reach the controller container
+through it. Jenkins therefore only runs `Jenkinsfile` changes from branches of
+this repository and from pull requests of users with write access; pull
+requests from other forks run with the `Jenkinsfile` of their target branch.
+Keep this Jenkins unreachable from untrusted networks.
 
 ### Manual Jenkins preparation
 

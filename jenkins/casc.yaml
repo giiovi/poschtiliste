@@ -1,7 +1,24 @@
-# jenkins configuration as code, applied on every start. secrets come from environment variables in .env
+# jenkins configuration as code, applied on every start. settings come from .env,
+# the github token from the docker compose secret file /run/secrets/GITHUB_TOKEN
 jenkins:
   systemMessage: "Poschtiliste CI, configured by jenkins/casc.yaml"
-  numExecutors: 2
+  # the controller runs no builds, they run on the agent docker-agent and cannot read the controller secrets
+  numExecutors: 0
+  nodes:
+    - permanent:
+        name: docker-agent
+        nodeDescription: "build agent from jenkins/agent.Dockerfile with node.js and the docker cli"
+        labelString: docker
+        remoteFS: /home/jenkins/agent
+        numExecutors: 2
+        retentionStrategy: always
+        launcher:
+          inbound:
+            webSocket: true
+            workDirSettings:
+              disabled: false
+              failIfWorkDirIsMissing: false
+              internalDir: remoting
   securityRealm:
     local:
       allowsSignup: false
@@ -25,7 +42,7 @@ credentials:
               id: github-token
               description: GitHub personal access token for the multibranch scan
               username: "${GITHUB_USERNAME:-}"
-              password: "${GITHUB_TOKEN:-}"
+              password: "${readFile:/run/secrets/GITHUB_TOKEN}"
 
 tool:
   nodejs:

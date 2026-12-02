@@ -1,21 +1,14 @@
 # syntax=docker/dockerfile:1
 
-# jenkins controller with the plugins, node.js and the docker cli the jenkinsfile needs
+# jenkins controller with the plugins and the configuration as code, the builds run on the agent from agent.Dockerfile
 FROM jenkins/jenkins:2.580.2-lts-jdk21
 
 USER root
 
-# node.js 24 from the official image, registered as the nodejs tool node-24 in casc.yaml
-COPY --from=node:24-trixie-slim /usr/local/bin/node /opt/node-24/bin/node
-COPY --from=node:24-trixie-slim /usr/local/lib/node_modules/npm /opt/node-24/lib/node_modules/npm
-RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /opt/node-24/bin/npm \
-    && ln -s ../lib/node_modules/npm/bin/npx-cli.js /opt/node-24/bin/npx
-
-# docker cli with buildx, the builds use the docker daemon of the host through the mounted socket
-COPY --from=docker:29-cli /usr/local/bin/docker /usr/local/bin/docker
-COPY --from=docker:29-cli /usr/local/libexec/docker/cli-plugins/docker-buildx /usr/local/libexec/docker/cli-plugins/docker-buildx
-
 COPY --chmod=755 entrypoint.sh /usr/local/bin/poschtiliste-jenkins.sh
+
+# shared with the agent container, receives the secret of the inbound agent
+RUN mkdir -p /var/jenkins_agent && chown jenkins:jenkins /var/jenkins_agent
 
 USER jenkins
 
@@ -26,5 +19,6 @@ COPY plugins.txt /usr/share/jenkins/ref/plugins.txt
 RUN jenkins-plugin-cli --plugin-file /usr/share/jenkins/ref/plugins.txt
 
 COPY casc.yaml /usr/share/jenkins/casc/casc.yaml
+COPY agent-secret.groovy /usr/share/jenkins/ref/init.groovy.d/agent-secret.groovy.override
 
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/poschtiliste-jenkins.sh"]
