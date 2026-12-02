@@ -641,7 +641,7 @@ nor in `docker-compose.yml`.
 | `POSTGRES_PASSWORD`     | none, required          | Password of the database user. Use a strong random value.                                |
 | `POSTGRES_USER`         | `poschtiliste`          | Database user that PostgreSQL creates and the application uses.                          |
 | `POSTGRES_DB`           | `poschtiliste`          | Database that PostgreSQL creates and the application uses.                               |
-| `DATA_VOLUME`           | `poschtiliste-database` | Named volume or host path mounted to `/var/lib/postgresql`.                              |
+| `DATA_VOLUME`           | `poschtiliste-database` | Named volume or absolute host path mounted to `/var/lib/postgresql`.                     |
 | `WEBAPP_IMAGE`          | `poschtiliste:latest`   | Image of the `webapp` service, set by the [automated deployment](#automated-deployment). |
 
 Compose passes the database values to the application as `DATABASE_CLIENT=pg`,
@@ -1165,6 +1165,11 @@ version tag, for example `ghcr.io/giiovi/poschtiliste:0.1.0`. The script:
 4. Runs a smoke test from a separate container over the Compose network:
    `GET http://webapp:3000/api/health` must answer with a success status.
 
+Compose only replaces the `webapp` container when its image or configuration
+changed. A rebuild of an already published version (see
+[Container registry](#container-registry)) therefore keeps the running
+container and only repeats the health check and the smoke test.
+
 When a step fails, the script prints the last 100 log lines of the `webapp`
 container and exits with an error, which fails the build. There is no automatic
 rollback; deploy the previous version tag again as shown below and check the
@@ -1186,7 +1191,8 @@ APP_PORT=3000
 The Jenkins agent only needs the Docker CLI and access to the Docker daemon.
 If the CLI has no Compose plugin, the script runs Compose in a container of the
 official `docker:29-cli` image and passes the Compose file and the secret file
-through standard input, so they are not written to the Docker host.
+through standard input into an in-memory `tmpfs` of that container, so they are
+not written to the disk of the Docker host.
 
 The same script deploys by hand from a checkout, with `.env` in the repository
 root or another file in `DEPLOY_ENV_FILE`:

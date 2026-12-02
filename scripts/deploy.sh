@@ -21,9 +21,9 @@ compose() {
     # compose then runs in a container of the official docker cli image that gets both files through stdin
     tar -c -f - -C "$project_directory" docker-compose.yml -C "$(dirname "$env_file")" "$(basename "$env_file")" |
       docker run --rm --interactive \
-        --volume /var/run/docker.sock:/var/run/docker.sock \
+        --volume /var/run/docker.sock:/var/run/docker.sock --tmpfs /deploy \
         --env WEBAPP_IMAGE --env COMPOSE_PROJECT_NAME \
-        "$compose_cli_image" sh -c 'mkdir /deploy && tar -x -f - -C /deploy && env_file="$1" && shift && exec docker compose --project-directory /deploy --file /deploy/docker-compose.yml --env-file "/deploy/$env_file" "$@"' \
+        "$compose_cli_image" sh -c 'tar -x -f - -C /deploy && env_file="$1" && shift && exec docker compose --project-directory /deploy --file /deploy/docker-compose.yml --env-file "/deploy/$env_file" "$@"' \
         sh "$(basename "$env_file")" "$@"
   fi
 }
@@ -33,7 +33,7 @@ echo "deploying ${WEBAPP_IMAGE:-the image from the environment file or poschtili
 # pulls a missing image, recreates the webapp container only when its image or configuration changed
 # and waits until the health checks of both containers succeed
 if ! compose up --detach --no-build --wait --wait-timeout 180 webapp; then
-  echo "deployment failed, the webapp container did not become healthy" >&2
+  echo "deployment failed, the webapp container did not start or did not become healthy" >&2
   compose logs --tail 100 webapp >&2 || true
   exit 1
 fi
