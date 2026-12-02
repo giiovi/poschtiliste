@@ -132,6 +132,11 @@ pipeline {
             export DOCKER_CONFIG
             trap 'rm -rf "$DOCKER_CONFIG"' EXIT
             printf '%s' "$REGISTRY_PASSWORD" | docker login "${REGISTRY_IMAGE%%/*}" --username "$REGISTRY_USERNAME" --password-stdin
+            # published versions are immutable, rebuilds of a released version (for example the nightly build) publish nothing
+            if docker buildx imagetools inspect "$REGISTRY_IMAGE:$APP_VERSION" > /dev/null 2>&1; then
+              echo "$REGISTRY_IMAGE:$APP_VERSION is already published, a new release needs a new version in package.json"
+              exit 0
+            fi
             for tag in "$APP_VERSION" latest; do
               docker tag "poschtiliste:$CI_TAG" "$REGISTRY_IMAGE:$tag"
               docker push "$REGISTRY_IMAGE:$tag"

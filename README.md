@@ -1081,6 +1081,13 @@ Every published build gets two tags:
 | version  | `ghcr.io/giiovi/poschtiliste:0.1.0`  | Git tag without the leading `v`, otherwise `version` in the root `package.json` |
 | `latest` | `ghcr.io/giiovi/poschtiliste:latest` | The most recent release build                                                   |
 
+Published versions are immutable. Before pushing, the stage checks with
+`docker buildx imagetools inspect` whether the version tag already exists in
+the registry. If it does, the stage publishes nothing and the build stays
+green, so rebuilds of a released version, such as the nightly build of `main`,
+neither overwrite the version tag nor move `latest`. A new release therefore
+needs a new `version` in `package.json`.
+
 The image also carries the labels `org.opencontainers.image.version` and
 `org.opencontainers.image.source`. The source label links the package to this
 repository on GitHub, where it appears under "Packages".
