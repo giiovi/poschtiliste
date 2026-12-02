@@ -145,6 +145,18 @@ pipeline {
         }
       }
     }
+
+    stage('Deploy') {
+      // releases from main only, after all tests passed and the image was published, see "Automated deployment" in the readme
+      when {
+        branch 'main'
+      }
+      steps {
+        withCredentials([file(credentialsId: 'poschtiliste-production-env', variable: 'DEPLOY_ENV_FILE')]) {
+          sh 'WEBAPP_IMAGE="$REGISTRY_IMAGE:$APP_VERSION" sh scripts/deploy.sh'
+        }
+      }
+    }
   }
 
   post {
