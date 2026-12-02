@@ -3,7 +3,7 @@ name: poschtiliste
 services:
   webapp:
     build: .
-    image: poschtiliste:latest
+    image: ${WEBAPP_IMAGE:-poschtiliste:latest}
     # the image applies pending migrations and only starts the server if they succeed
     restart: unless-stopped
     depends_on:
@@ -57,6 +57,7 @@ services:
     secrets:
       - GITHUB_TOKEN
       - REGISTRY_TOKEN
+      - PRODUCTION_ENV
     volumes:
       - poschtiliste-jenkins-home:/var/jenkins_home
       - poschtiliste-jenkins-agent:/var/jenkins_agent
@@ -85,6 +86,9 @@ secrets:
     environment: GITHUB_TOKEN
   REGISTRY_TOKEN:
     environment: REGISTRY_TOKEN
+  # the environment file of the deployment, an empty file without PRODUCTION_ENV_FILE
+  PRODUCTION_ENV:
+    file: ${PRODUCTION_ENV_FILE:-./jenkins/production.env.empty}
 
 volumes:
   poschtiliste-database:

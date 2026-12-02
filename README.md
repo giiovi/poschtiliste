@@ -633,15 +633,16 @@ Compose reads the variables below from `.env` or the shell and passes them to
 the containers as environment variables. Secrets are neither stored in the image
 nor in `docker-compose.yml`.
 
-| Variable                | Default                 | Purpose                                                         |
-| ----------------------- | ----------------------- | --------------------------------------------------------------- |
-| `SESSION_SECRET`        | none, required          | Signs the session cookie. Use a long random value.              |
-| `SESSION_COOKIE_SECURE` | `false`                 | Set to `true` when the application is served through HTTPS.     |
-| `APP_PORT`              | `3000`                  | Host port that is published to port 3000 of the container.      |
-| `POSTGRES_PASSWORD`     | none, required          | Password of the database user. Use a strong random value.       |
-| `POSTGRES_USER`         | `poschtiliste`          | Database user that PostgreSQL creates and the application uses. |
-| `POSTGRES_DB`           | `poschtiliste`          | Database that PostgreSQL creates and the application uses.      |
-| `DATA_VOLUME`           | `poschtiliste-database` | Named volume or host path mounted to `/var/lib/postgresql`.     |
+| Variable                | Default                 | Purpose                                                                                  |
+| ----------------------- | ----------------------- | ---------------------------------------------------------------------------------------- |
+| `SESSION_SECRET`        | none, required          | Signs the session cookie. Use a long random value.                                       |
+| `SESSION_COOKIE_SECURE` | `false`                 | Set to `true` when the application is served through HTTPS.                              |
+| `APP_PORT`              | `3000`                  | Host port that is published to port 3000 of the container.                               |
+| `POSTGRES_PASSWORD`     | none, required          | Password of the database user. Use a strong random value.                                |
+| `POSTGRES_USER`         | `poschtiliste`          | Database user that PostgreSQL creates and the application uses.                          |
+| `POSTGRES_DB`           | `poschtiliste`          | Database that PostgreSQL creates and the application uses.                               |
+| `DATA_VOLUME`           | `poschtiliste-database` | Named volume or absolute host path mounted to `/var/lib/postgresql`.                     |
+| `WEBAPP_IMAGE`          | `poschtiliste:latest`   | Image of the `webapp` service, set by the [automated deployment](#automated-deployment). |
 
 Compose passes the database values to the application as `DATABASE_CLIENT=pg`,
 `DATABASE_HOST=database`, `DATABASE_PORT=5432`, `DATABASE_NAME`,
@@ -881,6 +882,7 @@ their configuration and SQLite databases in memory or in temporary directories.
 | Integration tests | backend `test:integration` in the test image            | Run the API tests against real file-based SQLite databases                |
 | Smoke test        | `docker run` of the production image, `GET /api/health` | Check that the production container starts and answers                    |
 | Publish image     | `docker push` of the version and `latest` tags          | `main` and tag builds only, see [Container registry](#container-registry) |
+| Deploy            | `scripts/deploy.sh`                                     | `main` builds only, see [Automated deployment](#automated-deployment)     |
 
 The `test` stage of the `Dockerfile` contains the compiled application, all
 dependencies including the development dependencies and the tests. The test
@@ -920,16 +922,16 @@ Jenkins is then available on `http://localhost:8080` with the user `admin`.
 The images in `jenkins/` and the configuration in `jenkins/casc.yaml` replace
 the manual preparation below:
 
-| Part            | Reproducible through                                                                                                                                               |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Jenkins         | Controller from the pinned image `jenkins/jenkins:2.580.2-lts-jdk21`, setup wizard disabled, no executors                                                          |
-| Build agent     | `docker-agent` from `jenkins/agent.Dockerfile` on the pinned Debian trixie image `jenkins/inbound-agent`, connects over WebSocket                                  |
-| Plugins         | `jenkins/plugins.txt` with pinned versions, `jenkins-plugin-cli` adds their dependencies during the build                                                          |
-| Node.js         | On the agent, copied from `node:24-trixie-slim` to `/opt/node-24` and registered as the NodeJS installation `node-24`                                              |
-| Docker          | On the agent, Docker CLI with buildx from `docker:29-cli`, the host daemon through the mounted `/var/run/docker.sock`                                              |
-| Security        | Local administrator from `JENKINS_ADMIN_ID` and `JENKINS_ADMIN_PASSWORD`, no anonymous access                                                                      |
-| Credentials     | `github-token` from `GITHUB_USERNAME` and the Compose secret `GITHUB_TOKEN`, `container-registry` from `REGISTRY_USERNAME` and the Compose secret `REGISTRY_TOKEN` |
-| Multibranch job | `poschtiliste` with the GitHub branch source, the default behaviours, tag discovery and a scan every minute                                                        |
+| Part            | Reproducible through                                                                                                                                                                                                                       |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Jenkins         | Controller from the pinned image `jenkins/jenkins:2.580.2-lts-jdk21`, setup wizard disabled, no executors                                                                                                                                  |
+| Build agent     | `docker-agent` from `jenkins/agent.Dockerfile` on the pinned Debian trixie image `jenkins/inbound-agent`, connects over WebSocket                                                                                                          |
+| Plugins         | `jenkins/plugins.txt` with pinned versions, `jenkins-plugin-cli` adds their dependencies during the build                                                                                                                                  |
+| Node.js         | On the agent, copied from `node:24-trixie-slim` to `/opt/node-24` and registered as the NodeJS installation `node-24`                                                                                                                      |
+| Docker          | On the agent, Docker CLI with buildx from `docker:29-cli`, the host daemon through the mounted `/var/run/docker.sock`                                                                                                                      |
+| Security        | Local administrator from `JENKINS_ADMIN_ID` and `JENKINS_ADMIN_PASSWORD`, no anonymous access                                                                                                                                              |
+| Credentials     | `github-token` from `GITHUB_USERNAME` and the Compose secret `GITHUB_TOKEN`, `container-registry` from `REGISTRY_USERNAME` and the Compose secret `REGISTRY_TOKEN`, `poschtiliste-production-env` from the Compose secret `PRODUCTION_ENV` |
+| Multibranch job | `poschtiliste` with the GitHub branch source, the default behaviours, tag discovery and a scan every minute                                                                                                                                |
 
 The configuration as code plugin applies `jenkins/casc.yaml` on every start, so
 changes to these settings belong in the file and not in the web interface. The
@@ -1140,6 +1142,73 @@ $ docker pull ghcr.io/giiovi/poschtiliste:0.1.0
 New packages on GitHub are private. Change the visibility under the package
 settings to public, or log in with `docker login ghcr.io` and a token with the
 `read:packages` scope before pulling.
+
+## Automated deployment
+
+Every successful build of `main` deploys the new version automatically. The
+target environment is the [Docker Compose environment](#docker-compose-environment)
+on the Docker host that Jenkins uses. The "Deploy" stage runs last: Jenkins
+skips it when any earlier stage failed, so only an image that passed the lint,
+all tests, the smoke test and the publication is deployed. Feature branches,
+pull requests, `develop` and tags are never deployed.
+
+The stage runs `scripts/deploy.sh` with `WEBAPP_IMAGE` set to the published
+version tag, for example `ghcr.io/giiovi/poschtiliste:0.1.0`. The script:
+
+1. Runs `docker compose up --detach --no-build --wait webapp`. Compose starts
+   the database if it is not running, pulls the image if it is missing,
+   replaces the `webapp` container and keeps the database volume.
+2. The new container applies all pending Knex migrations to the PostgreSQL
+   database before the server starts (see [Migrations](#migrations)). If a
+   migration fails, the container stops and the deployment fails.
+3. Waits up to 180 seconds until the health checks of both containers succeed.
+4. Runs a smoke test from a separate container over the Compose network:
+   `GET http://webapp:3000/api/health` must answer with a success status.
+
+Compose only replaces the `webapp` container when its image or configuration
+changed. A rebuild of an already published version (see
+[Container registry](#container-registry)) therefore keeps the running
+container and only repeats the health check and the smoke test.
+
+When a step fails, the script prints the last 100 log lines of the `webapp`
+container and exits with an error, which fails the build. There is no automatic
+rollback; deploy the previous version tag again as shown below and check the
+migration notes in [Migrations](#migrations) first.
+
+The production configuration is the Jenkins credential
+`poschtiliste-production-env`, not part of the repository. With the Jenkins
+from Docker Compose, set `PRODUCTION_ENV_FILE` in `.env` to the absolute path
+of the file and recreate the controller with
+`docker compose up --detach jenkins jenkins-agent`. Configuration as code
+creates the credential from the Compose secret `PRODUCTION_ENV` on every start
+and would remove a credential added in the web interface. Use a separate file
+and not the `.env` of Jenkins, otherwise the builds on `main` would receive the
+Jenkins and GitHub secrets. On a Jenkins without configuration as code, add it
+under Manage Jenkins → Credentials → System → Global credentials as "Secret
+file" with the ID `poschtiliste-production-env`. The file has the format of
+`.env` (see [Docker Compose environment](#docker-compose-environment)), for
+example:
+
+```shell
+SESSION_SECRET=replace-with-a-long-random-secret
+POSTGRES_PASSWORD=replace-with-a-strong-password
+SESSION_COOKIE_SECURE=false
+APP_PORT=3000
+```
+
+The Jenkins agent only needs the Docker CLI and access to the Docker daemon.
+If the CLI has no Compose plugin, the script runs Compose in a container of the
+official `docker:29-cli` image and passes the Compose file and the secret file
+through standard input into an in-memory `tmpfs` of that container, so they are
+not written to the disk of the Docker host.
+
+The same script deploys by hand from a checkout, with `.env` in the repository
+root or another file in `DEPLOY_ENV_FILE`:
+
+```shell
+$ WEBAPP_IMAGE=ghcr.io/giiovi/poschtiliste:0.1.0 scripts/deploy.sh
+$ docker build --tag poschtiliste:latest . && scripts/deploy.sh
+```
 
 ## Troubleshooting
 

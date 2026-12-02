@@ -1,2 +1,3 @@
 .husky/** text eol=lf
 jenkins/** text eol=lf
+*.sh text eol=lf
