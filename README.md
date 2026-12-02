@@ -578,15 +578,16 @@ Compose reads the variables below from `.env` or the shell and passes them to
 the containers as environment variables. Secrets are neither stored in the image
 nor in `docker-compose.yml`.
 
-| Variable                | Default                 | Purpose                                                         |
-| ----------------------- | ----------------------- | --------------------------------------------------------------- |
-| `SESSION_SECRET`        | none, required          | Signs the session cookie. Use a long random value.              |
-| `SESSION_COOKIE_SECURE` | `false`                 | Set to `true` when the application is served through HTTPS.     |
-| `APP_PORT`              | `3000`                  | Host port that is published to port 3000 of the container.      |
-| `POSTGRES_PASSWORD`     | none, required          | Password of the database user. Use a strong random value.       |
-| `POSTGRES_USER`         | `poschtiliste`          | Database user that PostgreSQL creates and the application uses. |
-| `POSTGRES_DB`           | `poschtiliste`          | Database that PostgreSQL creates and the application uses.      |
-| `DATA_VOLUME`           | `poschtiliste-database` | Named volume or host path mounted to `/var/lib/postgresql`.     |
+| Variable                | Default                 | Purpose                                                                                  |
+| ----------------------- | ----------------------- | ---------------------------------------------------------------------------------------- |
+| `SESSION_SECRET`        | none, required          | Signs the session cookie. Use a long random value.                                       |
+| `SESSION_COOKIE_SECURE` | `false`                 | Set to `true` when the application is served through HTTPS.                              |
+| `APP_PORT`              | `3000`                  | Host port that is published to port 3000 of the container.                               |
+| `POSTGRES_PASSWORD`     | none, required          | Password of the database user. Use a strong random value.                                |
+| `POSTGRES_USER`         | `poschtiliste`          | Database user that PostgreSQL creates and the application uses.                          |
+| `POSTGRES_DB`           | `poschtiliste`          | Database that PostgreSQL creates and the application uses.                               |
+| `DATA_VOLUME`           | `poschtiliste-database` | Named volume or host path mounted to `/var/lib/postgresql`.                              |
+| `WEBAPP_IMAGE`          | `poschtiliste:latest`   | Image of the `webapp` service, set by the [automated deployment](#automated-deployment). |
 
 Compose passes the database values to the application as `DATABASE_CLIENT=pg`,
 `DATABASE_HOST=database`, `DATABASE_PORT=5432`, `DATABASE_NAME`,
@@ -787,6 +788,7 @@ their configuration and SQLite databases in memory or in temporary directories.
 | Integration tests | backend `test:integration` in the test image            | Run the API tests against real file-based SQLite databases                |
 | Smoke test        | `docker run` of the production image, `GET /api/health` | Check that the production container starts and answers                    |
 | Publish image     | `docker push` of the version and `latest` tags          | `main` and tag builds only, see [Container registry](#container-registry) |
+| Deploy            | `scripts/deploy.sh`                                     | `main` builds only, see [Automated deployment](#automated-deployment)     |
 
 The `test` stage of the `Dockerfile` contains the compiled application, all
 dependencies including the development dependencies and the tests. The test
@@ -1039,6 +1041,59 @@ $ docker pull ghcr.io/giiovi/poschtiliste:0.1.0
 New packages on GitHub are private. Change the visibility under the package
 settings to public, or log in with `docker login ghcr.io` and a token with the
 `read:packages` scope before pulling.
+
+## Automated deployment
+
+Every successful build of `main` deploys the new version automatically. The
+target environment is the [Docker Compose environment](#docker-compose-environment)
+on the Docker host that Jenkins uses. The "Deploy" stage runs last: Jenkins
+skips it when any earlier stage failed, so only an image that passed the lint,
+all tests, the smoke test and the publication is deployed. Feature branches,
+pull requests, `develop` and tags are never deployed.
+
+The stage runs `scripts/deploy.sh` with `WEBAPP_IMAGE` set to the published
+version tag, for example `ghcr.io/giiovi/poschtiliste:0.1.0`. The script:
+
+1. Runs `docker compose up --detach --no-build --wait webapp`. Compose starts
+   the database if it is not running, pulls the image if it is missing,
+   replaces the `webapp` container and keeps the database volume.
+2. The new container applies all pending Knex migrations to the PostgreSQL
+   database before the server starts (see [Migrations](#migrations)). If a
+   migration fails, the container stops and the deployment fails.
+3. Waits up to 180 seconds until the health checks of both containers succeed.
+4. Runs a smoke test from a separate container over the Compose network:
+   `GET http://webapp:3000/api/health` must answer with a success status.
+
+When a step fails, the script prints the last 100 log lines of the `webapp`
+container and exits with an error, which fails the build. There is no automatic
+rollback; deploy the previous version tag again as shown below and check the
+migration notes in [Migrations](#migrations) first.
+
+The production configuration is a Jenkins credential, not part of the
+repository. Add it once under Manage Jenkins → Credentials → System → Global
+credentials as "Secret file" with the ID `poschtiliste-production-env`. The
+file has the format of `.env` (see
+[Docker Compose environment](#docker-compose-environment)), for example:
+
+```shell
+SESSION_SECRET=replace-with-a-long-random-secret
+POSTGRES_PASSWORD=replace-with-a-strong-password
+SESSION_COOKIE_SECURE=false
+APP_PORT=3000
+```
+
+The Jenkins agent only needs the Docker CLI and access to the Docker daemon.
+If the CLI has no Compose plugin, the script runs Compose in a container of the
+official `docker:29-cli` image and passes the Compose file and the secret file
+through standard input, so they are not written to the Docker host.
+
+The same script deploys by hand from a checkout, with `.env` in the repository
+root or another file in `DEPLOY_ENV_FILE`:
+
+```shell
+$ WEBAPP_IMAGE=ghcr.io/giiovi/poschtiliste:0.1.0 scripts/deploy.sh
+$ docker build --tag poschtiliste:latest . && scripts/deploy.sh
+```
 
 ## Troubleshooting
 
