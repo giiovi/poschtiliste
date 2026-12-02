@@ -1109,6 +1109,88 @@ $ WEBAPP_IMAGE=ghcr.io/giiovi/poschtiliste:0.1.0 scripts/deploy.sh
 $ docker build --tag poschtiliste:latest . && scripts/deploy.sh
 ```
 
+## Release process
+
+Versions follow [Semantic Versioning](https://semver.org/) `MAJOR.MINOR.PATCH`.
+The `version` in the root `package.json` is the release version, and the
+`backend` and `frontend` workspaces carry the same number. A release is a merge
+of `develop` into `main` with a Git tag `vMAJOR.MINOR.PATCH` and a GitHub
+Release with release notes.
+
+| Branch                    | Purpose                                                                     |
+| ------------------------- | --------------------------------------------------------------------------- |
+| `feature/<issue>-<topic>` | Work on one issue, branched from `develop` and merged by pull request       |
+| `develop`                 | Integration branch, every merge has passed review and the pipeline          |
+| `main`                    | Released versions only, Jenkins publishes and deploys every build of `main` |
+
+### Feature to develop
+
+1. Create `feature/<issue>-<topic>` from `develop`. Commit messages follow
+   [Conventional Commits](https://www.conventionalcommits.org/) and end with
+   the issue number, for example `feat(lists): add list sharing (#12)`.
+2. Open a pull request to `develop` with `Closes #<issue>` in the description
+   and request a review.
+3. Merge when the review is approved and the Jenkins build of the branch is
+   green (lint, unit tests, integration tests, Docker build and smoke test).
+   GitHub closes the issue with the merge.
+
+### Production release (develop to main)
+
+1. Choose the next version: `PATCH` for fixes, `MINOR` for new features that
+   keep existing data and API clients working, `MAJOR` for incompatible
+   changes.
+2. Raise the version on a release branch and merge it into `develop` by pull
+   request. `npm install --package-lock-only` updates the workspace entries in
+   the lock file, which `npm version` leaves unchanged:
+
+   ```shell
+   $ git switch --create release/1.0.0 origin/develop
+   $ npm version 1.0.0 --no-git-tag-version --workspaces --include-workspace-root
+   $ npm install --package-lock-only
+   $ git commit --all --message "chore(release): 1.0.0"
+   $ git push --set-upstream origin release/1.0.0
+   ```
+
+3. Open the pull request `develop` → `main` with the title `Release 1.0.0`.
+   Merge it with a merge commit when the review is approved and the Jenkins
+   builds of `develop` and of the pull request are green.
+4. Jenkins builds `main`, runs all checks again, publishes the image as
+   `1.0.0` and `latest` (see [Container registry](#container-registry)) and
+   deploys it (see [Automated deployment](#automated-deployment)). Wait for
+   the build to be green.
+5. Tag the released commit and create the GitHub Release. `--generate-notes`
+   lists every pull request merged since the previous release, and each pull
+   request links its issue. Add a short summary of the highlights, new
+   migrations and changed configuration at the top of the notes:
+
+   ```shell
+   $ git fetch origin
+   $ git tag --annotate v1.0.0 --message "Release 1.0.0" origin/main
+   $ git push origin v1.0.0
+   $ gh release create v1.0.0 --title "1.0.0" --generate-notes --verify-tag
+   ```
+
+6. Export the released production image as a tar file for the submission and
+   attach it to the release:
+
+   ```shell
+   $ docker pull ghcr.io/giiovi/poschtiliste:1.0.0
+   $ docker save --output poschtiliste-1.0.0.tar ghcr.io/giiovi/poschtiliste:1.0.0
+   $ gh release upload v1.0.0 poschtiliste-1.0.0.tar
+   ```
+
+   `docker load --input poschtiliste-1.0.0.tar` restores the image on another
+   host without access to the registry.
+
+The tags appear under "Tags" and the releases under "Releases" on GitHub.
+
+### Hotfix
+
+Create `hotfix/<issue>-<topic>` from `main`, fix the problem and raise the
+`PATCH` version in the same branch. Merge it into `main` by pull request and
+follow steps 4 to 6 above. Then merge `main` back into `develop`, so the fix
+and the version are not lost with the next release.
+
 ## Troubleshooting
 
 | Problem                                                                      | Cause                                                                     | Solution                                                                                         |
