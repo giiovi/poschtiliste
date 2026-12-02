@@ -922,16 +922,16 @@ Jenkins is then available on `http://localhost:8080` with the user `admin`.
 The images in `jenkins/` and the configuration in `jenkins/casc.yaml` replace
 the manual preparation below:
 
-| Part            | Reproducible through                                                                                                                                               |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Jenkins         | Controller from the pinned image `jenkins/jenkins:2.580.2-lts-jdk21`, setup wizard disabled, no executors                                                          |
-| Build agent     | `docker-agent` from `jenkins/agent.Dockerfile` on the pinned Debian trixie image `jenkins/inbound-agent`, connects over WebSocket                                  |
-| Plugins         | `jenkins/plugins.txt` with pinned versions, `jenkins-plugin-cli` adds their dependencies during the build                                                          |
-| Node.js         | On the agent, copied from `node:24-trixie-slim` to `/opt/node-24` and registered as the NodeJS installation `node-24`                                              |
-| Docker          | On the agent, Docker CLI with buildx from `docker:29-cli`, the host daemon through the mounted `/var/run/docker.sock`                                              |
-| Security        | Local administrator from `JENKINS_ADMIN_ID` and `JENKINS_ADMIN_PASSWORD`, no anonymous access                                                                      |
-| Credentials     | `github-token` from `GITHUB_USERNAME` and the Compose secret `GITHUB_TOKEN`, `container-registry` from `REGISTRY_USERNAME` and the Compose secret `REGISTRY_TOKEN` |
-| Multibranch job | `poschtiliste` with the GitHub branch source, the default behaviours, tag discovery and a scan every minute                                                        |
+| Part            | Reproducible through                                                                                                                                                                                                                       |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Jenkins         | Controller from the pinned image `jenkins/jenkins:2.580.2-lts-jdk21`, setup wizard disabled, no executors                                                                                                                                  |
+| Build agent     | `docker-agent` from `jenkins/agent.Dockerfile` on the pinned Debian trixie image `jenkins/inbound-agent`, connects over WebSocket                                                                                                          |
+| Plugins         | `jenkins/plugins.txt` with pinned versions, `jenkins-plugin-cli` adds their dependencies during the build                                                                                                                                  |
+| Node.js         | On the agent, copied from `node:24-trixie-slim` to `/opt/node-24` and registered as the NodeJS installation `node-24`                                                                                                                      |
+| Docker          | On the agent, Docker CLI with buildx from `docker:29-cli`, the host daemon through the mounted `/var/run/docker.sock`                                                                                                                      |
+| Security        | Local administrator from `JENKINS_ADMIN_ID` and `JENKINS_ADMIN_PASSWORD`, no anonymous access                                                                                                                                              |
+| Credentials     | `github-token` from `GITHUB_USERNAME` and the Compose secret `GITHUB_TOKEN`, `container-registry` from `REGISTRY_USERNAME` and the Compose secret `REGISTRY_TOKEN`, `poschtiliste-production-env` from the Compose secret `PRODUCTION_ENV` |
+| Multibranch job | `poschtiliste` with the GitHub branch source, the default behaviours, tag discovery and a scan every minute                                                                                                                                |
 
 The configuration as code plugin applies `jenkins/casc.yaml` on every start, so
 changes to these settings belong in the file and not in the web interface. The
@@ -1175,11 +1175,19 @@ container and exits with an error, which fails the build. There is no automatic
 rollback; deploy the previous version tag again as shown below and check the
 migration notes in [Migrations](#migrations) first.
 
-The production configuration is a Jenkins credential, not part of the
-repository. Add it once under Manage Jenkins → Credentials → System → Global
-credentials as "Secret file" with the ID `poschtiliste-production-env`. The
-file has the format of `.env` (see
-[Docker Compose environment](#docker-compose-environment)), for example:
+The production configuration is the Jenkins credential
+`poschtiliste-production-env`, not part of the repository. With the Jenkins
+from Docker Compose, set `PRODUCTION_ENV_FILE` in `.env` to the absolute path
+of the file and recreate the controller with
+`docker compose up --detach jenkins jenkins-agent`. Configuration as code
+creates the credential from the Compose secret `PRODUCTION_ENV` on every start
+and would remove a credential added in the web interface. Use a separate file
+and not the `.env` of Jenkins, otherwise the builds on `main` would receive the
+Jenkins and GitHub secrets. On a Jenkins without configuration as code, add it
+under Manage Jenkins → Credentials → System → Global credentials as "Secret
+file" with the ID `poschtiliste-production-env`. The file has the format of
+`.env` (see [Docker Compose environment](#docker-compose-environment)), for
+example:
 
 ```shell
 SESSION_SECRET=replace-with-a-long-random-secret
