@@ -115,7 +115,7 @@ pipeline {
       // release builds only, see "Container registry" in the readme
       when {
         anyOf {
-          branch 'main'
+          branch 'ci/release-test'
           buildingTag()
         }
       }
@@ -139,7 +139,7 @@ pipeline {
     stage('Deploy') {
       // releases from main only, after all tests passed and the image was published, see "Automated deployment" in the readme
       when {
-        branch 'main'
+        branch 'ci/release-test'
       }
       steps {
         withCredentials([file(credentialsId: 'poschtiliste-production-env', variable: 'DEPLOY_ENV_FILE')]) {
