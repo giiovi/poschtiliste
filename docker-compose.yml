@@ -3,7 +3,7 @@ name: poschtiliste
 services:
   webapp:
     build: .
-    image: poschtiliste:latest
+    image: ${WEBAPP_IMAGE:-poschtiliste:latest}
     # the image applies pending migrations and only starts the server if they succeed
     restart: unless-stopped
     depends_on:
