@@ -20,6 +20,19 @@ the changes in realtime. Administrators manage users under `Benutzer`.
 
 See the full [user guide with screenshots](docs/user-guide.md).
 
+## Architecture
+
+The Vue frontend in the browser talks to the Express backend over a REST API
+under `/api` and receives change notifications over Socket.IO. Routes pass the
+requests to services, which apply the business rules and access the database
+through Knex. Development and tests use SQLite, the Docker Compose environment
+uses PostgreSQL.
+
+[docs/architecture.md](docs/architecture.md) describes the system parts and
+their communication with diagrams, the backend and frontend structure, the
+request flow from the frontend to the database, the realtime events and the
+data model with an ER diagram.
+
 ## Setup
 
 The setup is split by role. Every role needs the prerequisites; then follow
@@ -1092,6 +1105,9 @@ $ npm run db:seed
 ```
 
 ## Source structure
+
+The layers of both applications are described in
+[docs/architecture.md](docs/architecture.md).
 
 The Express TypeScript application lives in `backend/`:
 
